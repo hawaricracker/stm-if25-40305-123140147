@@ -170,20 +170,12 @@
         </div>
       </section>
 
-      <!-- Kolom Kanan: Dock Kontrol 2x2, Info Pipeline Tetap, & Kartu Privasi -->
+      <!-- Kolom Kanan: Dock Kontrol, Info Pipeline Tetap, & Kartu Privasi -->
       <aside class="col-dock" aria-labelledby="dock-heading">
         <div class="dock-card">
           <h2 id="dock-heading" class="dock-title">Kontrol &amp; Aksi</h2>
 
           <div class="dock-grid">
-            <button id="btn-toggle-butter" type="button" class="dock-tile is-on" aria-pressed="true">
-              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M2 12c2.5-6 5-6 7.5 0s5 6 7.5 0 3.5-4 5 0"/>
-              </svg>
-              <span class="dock-name">Butterworth</span>
-              <span class="dock-state">Aktif</span>
-            </button>
-
             <button id="btn-pause" type="button" class="dock-tile" disabled aria-pressed="false">
               <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <rect x="6" y="5" width="4" height="14" rx="1"/>
@@ -202,14 +194,16 @@
               <span class="dock-state">Ulang 0</span>
             </button>
 
-            <button id="btn-export-png" type="button" class="dock-tile" disabled>
+            <button id="btn-export-png" type="button" class="dock-tile dock-tile-wide" disabled>
               <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M12 4v11"/>
                 <path d="M7 11l5 5 5-5"/>
                 <path d="M5 19h14"/>
               </svg>
-              <span class="dock-name">Simpan PNG</span>
-              <span class="dock-state">Butuh 3 dtk</span>
+              <span class="dock-copy">
+                <span class="dock-name">Simpan PNG</span>
+                <span class="dock-state">Butuh 3 dtk</span>
+              </span>
             </button>
           </div>
         </div>

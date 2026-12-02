@@ -1,7 +1,7 @@
 import { WINDOW_SEC, MIN_BPM_SEC, analyzeWindow, updateCounter } from "./dsp.js";
 import { FarnebackTracker } from "./tracker-farneback.js";
 import { PoseTracker } from "./tracker-pose.js";
-import { renderRawChart, renderFilteredChart, exportComparisonPng } from "./chart.js";
+import { renderRawChart, renderFilteredChart, exportComparisonPng, invalidateChartCache } from "./chart.js";
 
 const MIN_PROM_ABS = 0.15;
 const FARNEBACK_MAX_VY = 25.0;
@@ -27,7 +27,6 @@ const els = {
   btnCameraIcon: document.getElementById("btn-camera-icon"),
   btnCameraLabel: document.getElementById("btn-camera-label"),
   btnPause: document.getElementById("btn-pause"),
-  btnToggleButter: document.getElementById("btn-toggle-butter"),
   btnResetCounter: document.getElementById("btn-reset-counter"),
   btnResetRoi: document.getElementById("btn-reset-roi"),
   btnExportPng: document.getElementById("btn-export-png"),
@@ -39,7 +38,6 @@ const els = {
   madReadout: document.getElementById("mad-readout"),
   velReadout: document.getElementById("vel-readout"),
   rawDuration: document.getElementById("raw-duration"),
-  filteredTitle: document.getElementById("filtered-title"),
   peaksCount: document.getElementById("peaks-count"),
   rawCanvas: document.getElementById("raw-canvas"),
   filteredCanvas: document.getElementById("filtered-canvas"),
@@ -58,7 +56,6 @@ const supportsVideoFrameCallback = typeof HTMLVideoElement !== "undefined" &&
 
 const state = {
   method: "farneback", // "farneback" | "pose"
-  useButterworth: true,
   cameraActive: false,
   paused: false,
   stream: null,
@@ -71,7 +68,9 @@ const state = {
   values: [],
   freezeFlags: [],
   lastAnalysis: null,
+  lastDspMs: 0,
   lastBpmUpdate: 0,
+  exportFeedbackUntil: 0,
   bpmPeakDisplay: null,
   counter: { totalNapas: 0, lastPeakTime: -10 },
   counterStartTime: performance.now() / 1000,
@@ -90,11 +89,11 @@ function setDockTileState(btn, isOn, stateText, nameText = null) {
     btn.setAttribute("aria-pressed", String(Boolean(isOn)));
   }
   const stateSpan = btn.querySelector(".dock-state");
-  if (stateSpan && stateText !== null) {
+  if (stateSpan && stateText !== null && stateSpan.textContent !== stateText) {
     stateSpan.textContent = stateText;
   }
   const nameSpan = btn.querySelector(".dock-name");
-  if (nameSpan && nameText !== null) {
+  if (nameSpan && nameText !== null && nameSpan.textContent !== nameText) {
     nameSpan.textContent = nameText;
   }
 }
@@ -135,7 +134,9 @@ function resetSignalBuffer() {
   state.values = [];
   state.freezeFlags = [];
   state.lastAnalysis = null;
+  state.lastDspMs = 0;
   state.lastBpmUpdate = 0;
+  state.exportFeedbackUntil = 0;
   state.bpmPeakDisplay = null;
   state.counter = { totalNapas: 0, lastPeakTime: nowSec };
   state.counterStartTime = nowSec;
@@ -167,8 +168,12 @@ function updateReadoutUI(nowSec) {
   els.rawDuration.textContent = `${dur.toFixed(1)} / ${WINDOW_SEC.toFixed(0)}.0 dtk`;
   els.breathCounter.textContent = `${state.counter.totalNapas} (${elapsedCounter.toFixed(1)} dtk)`;
   const exportReady = Boolean(analysis && analysis.ready);
-  els.btnExportPng.disabled = !exportReady;
-  setDockTileState(els.btnExportPng, false, exportReady ? "Siap unduh" : "Butuh 3 dtk");
+  if (els.btnExportPng.disabled !== !exportReady) {
+    els.btnExportPng.disabled = !exportReady;
+  }
+  if (nowSec >= state.exportFeedbackUntil) {
+    setDockTileState(els.btnExportPng, false, exportReady ? "Siap unduh" : "Butuh 3 dtk");
+  }
 
   const lastResult = state.method === "farneback" ? state.lastFarnebackResult : state.lastPoseResult;
   const velUnit = state.method === "farneback" ? "px/dtk" : "%/dtk";
@@ -299,7 +304,7 @@ async function startCamera() {
 
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
-      video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: "user" },
+      video: { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30 }, facingMode: "user" },
       audio: false,
     });
     state.stream = stream;
@@ -463,10 +468,10 @@ function drawVideoAndOverlay(width, height) {
     drawPoint(rx, ry, "12");
 
     camCtx.fillStyle = "rgba(27, 19, 16, 0.88)";
-    camCtx.fillRect(12, 12, 162, 24);
+    camCtx.fillRect(12, 12, 172, 24);
     camCtx.fillStyle = "#FBF6EE";
     camCtx.font = '600 11px "IBM Plex Mono", monospace';
-    camCtx.fillText(`Pose 1/5 + LK (${pointCount} ttk)`, 20, 28);
+    camCtx.fillText(`Pose 1/24 + LK (${pointCount} ttk)`, 20, 28);
   } else if (state.method === "pose" && pose.isReady()) {
     camCtx.fillStyle = "rgba(27, 19, 16, 0.90)";
     camCtx.fillRect(12, 12, Math.min(width - 24, 340), 32);
@@ -574,31 +579,38 @@ function loop() {
       state.values.shift();
       state.freezeFlags.shift();
     }
-
-    const analysis = analyzeWindow(state.times, state.values, state.freezeFlags, {
-      minPromAbs: MIN_PROM_ABS,
-      useButterworth: state.useButterworth,
-    });
-    state.lastAnalysis = analysis;
-
-    if (analysis.ready) {
-      state.counter = updateCounter(
-        analysis.tGrid,
-        analysis.peaks,
-        tNow,
-        analysis.isFlat,
-        state.counter
-      );
-
-      if (analysis.duration >= MIN_BPM_SEC && tNow - state.lastBpmUpdate >= 1.0) {
-        state.bpmPeakDisplay = analysis.bpmPeak;
-        state.lastBpmUpdate = tNow;
-      }
-    }
   }
 
-  updateReadoutUI(tNow);
-  redrawCharts();
+  // Evaluasi DSP & render grafik dibatasi ke 10 Hz (selaras FS = 10 Hz di dsp.js) agar pratinjau tetap ringan
+  if (nowMs - state.lastDspMs >= 100 || (tracked && !state.lastAnalysis)) {
+    state.lastDspMs = nowMs;
+
+    if (state.times.length >= 2) {
+      const analysis = analyzeWindow(state.times, state.values, state.freezeFlags, {
+        minPromAbs: MIN_PROM_ABS,
+        useButterworth: true,
+      });
+      state.lastAnalysis = analysis;
+
+      if (analysis.ready) {
+        state.counter = updateCounter(
+          analysis.tGrid,
+          analysis.peaks,
+          tNow,
+          analysis.isFlat,
+          state.counter
+        );
+
+        if (analysis.duration >= MIN_BPM_SEC && tNow - state.lastBpmUpdate >= 1.0) {
+          state.bpmPeakDisplay = analysis.bpmPeak;
+          state.lastBpmUpdate = tNow;
+        }
+      }
+    }
+
+    updateReadoutUI(tNow);
+    redrawCharts();
+  }
 }
 
 async function setMethod(nextMethod) {
@@ -615,7 +627,7 @@ async function setMethod(nextMethod) {
 
   els.methodHint.textContent = isA
     ? "Mode Klasik: geser kotak ke batas atas bahu dan latar agar kontras. Tahan stabil 15 dtk untuk angka laju napas."
-    : "Mode Pose: MediaPipe deteksi bahu 11 & 12 tiap 5 frame, 4 frame sisanya dilacak Lucas-Kanade agar stabil saat diam. Tahan stabil 15 dtk.";
+    : "Mode Pose: MediaPipe deteksi bahu 11 & 12 tiap 24 frame, 23 frame sisanya dilacak Lucas-Kanade agar stabil saat diam. Tahan stabil 15 dtk.";
 
   state.lastVideoTime = -1;
   state.hasNewVideoFrame = true;
@@ -729,35 +741,32 @@ els.btnResetRoi.addEventListener("click", () => {
 els.btnMethodA.addEventListener("click", () => setMethod("farneback"));
 els.btnMethodB.addEventListener("click", () => setMethod("pose"));
 
-els.btnToggleButter.addEventListener("click", () => {
-  state.useButterworth = !state.useButterworth;
-  setDockTileState(els.btnToggleButter, state.useButterworth, state.useButterworth ? "Aktif" : "Mati");
-  els.filteredTitle.textContent = state.useButterworth
-    ? "2. Butterworth 0,1-0,7 Hz + Detrend"
-    : "2. Tanpa Butterworth (Detrend Saja)";
-
-  if (state.times.length >= 2) {
-    state.lastAnalysis = analyzeWindow(state.times, state.values, state.freezeFlags, {
-      minPromAbs: MIN_PROM_ABS,
-      useButterworth: state.useButterworth,
-    });
-    if (state.lastAnalysis.ready) {
-      state.bpmPeakDisplay = state.lastAnalysis.bpmPeak;
-    }
-    updateReadoutUI(performance.now() / 1000);
-    redrawCharts();
-  }
-});
-
 els.btnExportPng.addEventListener("click", () => {
-  exportComparisonPng(els.rawCanvas, els.filteredCanvas, {
-    methodKey: state.method,
-    methodLabel: state.method === "farneback" ? "Farneback (Klasik)" : "MediaPipe Pose (11 & 12)",
-    filterLabel: state.useButterworth ? "Butterworth 0,1-0,7 Hz + MAD" : "Tanpa Butterworth (Detrend saja)",
-    bpmPeak: els.bpmPrimary.textContent,
-    count: state.counter.totalNapas,
-    elapsed: `${(performance.now() / 1000 - state.counterStartTime).toFixed(0)} dtk`,
-  });
+  if (!state.lastAnalysis || !state.lastAnalysis.ready) return;
+  const nowSec = performance.now() / 1000;
+  const bpmText = state.bpmPeakDisplay !== null
+    ? state.bpmPeakDisplay.toFixed(1)
+    : els.bpmPrimary.textContent;
+  try {
+    exportComparisonPng(els.rawCanvas, els.filteredCanvas, {
+      methodKey: state.method,
+      methodLabel: state.method === "farneback" ? "Farneback (Klasik)" : "MediaPipe Pose (11 & 12)",
+      filterLabel: "Butterworth 0,1-0,7 Hz + Detrend + MAD",
+      bpmPeak: bpmText,
+      count: state.counter.totalNapas,
+      elapsed: `${Math.max(0, nowSec - state.counterStartTime).toFixed(0)} dtk`,
+    });
+    state.exportFeedbackUntil = nowSec + 1.5;
+    setDockTileState(els.btnExportPng, true, "Tersimpan!");
+    setTimeout(() => {
+      if (performance.now() / 1000 >= state.exportFeedbackUntil) {
+        const readyNow = Boolean(state.lastAnalysis && state.lastAnalysis.ready);
+        setDockTileState(els.btnExportPng, false, readyNow ? "Siap unduh" : "Butuh 3 dtk");
+      }
+    }, 1600);
+  } catch {
+    setDockTileState(els.btnExportPng, false, "Gagal ekspor");
+  }
 });
 
 els.btnTheme.addEventListener("click", () => {
@@ -766,6 +775,7 @@ els.btnTheme.addEventListener("click", () => {
   html.setAttribute("data-theme", nextDark ? "dark" : "light");
   els.btnTheme.textContent = nextDark ? "Tema Terang" : "Tema Gelap";
   els.btnTheme.setAttribute("aria-pressed", String(nextDark));
+  invalidateChartCache();
   redrawCharts();
 });
 
@@ -782,6 +792,7 @@ document.addEventListener("keydown", (e) => {
 });
 
 window.addEventListener("resize", () => {
+  invalidateChartCache();
   redrawCharts();
 });
 

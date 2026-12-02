@@ -842,6 +842,22 @@ h1 {
   opacity: 0.9;
 }
 
+.dock-tile-wide {
+  grid-column: 1 / -1;
+  min-height: 54px;
+  padding: 8px 12px;
+  flex-direction: row;
+  gap: 10px;
+  text-align: left;
+}
+
+.dock-tile-wide .dock-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+}
+
 .params-info {
   background: var(--surface);
   border: 1.5px solid var(--border);

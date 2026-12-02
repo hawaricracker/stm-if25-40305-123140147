@@ -1,6 +1,6 @@
-// Metode B (Hybrid Pose 1/5 + Lucas-Kanade):
-// Deteksi bahu kiri (11) & bahu kanan (12) oleh MediaPipe hanya tiap 5 frame,
-// sementara 4 frame sisanya (dan pergeseran antar-frame) dilacak OpenCV Lucas-Kanade.
+// Metode B (Hybrid Pose 1/24 + Lucas-Kanade):
+// Deteksi bahu kiri (11) & bahu kanan (12) oleh MediaPipe hanya tiap 24 frame,
+// sementara 23 frame sisanya (dan pergeseran antar-frame) dilacak OpenCV Lucas-Kanade.
 // Noise jauh lebih rendah saat diam serta tahan pergeseran besar seketika.
 
 import { ensureOpenCV } from "./tracker-farneback.js";
@@ -9,7 +9,7 @@ const VISION_BUNDLE_URL = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@
 const WASM_ROOT_URL = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18/wasm";
 const MODEL_ASSET_URL = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";
 
-const DETECT_INTERVAL = 5;
+const DETECT_INTERVAL = 24;
 const TRACK_W = 320;
 const TRACK_H = 240;
 
@@ -370,7 +370,7 @@ export class PoseTracker {
         }
       }
 
-      // Langkah B: Deteksi MediaPipe tiap 5 frame (atau saat inisialisasi / titik hilang)
+      // Langkah B: Deteksi MediaPipe tiap 24 frame (atau saat inisialisasi / titik hilang)
       let missingLeft = null;
       let missingRight = null;
       let poseVisible = true;
@@ -378,7 +378,7 @@ export class PoseTracker {
         mode = "detect";
         const tsMs = Math.max(Math.round(tNow * 1000), this.lastTimestampMs + 1);
         this.lastTimestampMs = tsMs;
-        const result = this.landmarker.detectForVideo(sourceCanvas, tsMs);
+        const result = this.landmarker.detectForVideo(this.trackCanvas || sourceCanvas, tsMs);
         const landmarks = result && result.landmarks && result.landmarks[0];
 
         if (!landmarks || landmarks.length <= 12) {
@@ -424,16 +424,14 @@ export class PoseTracker {
                   x: 0.90 * this.trackRight.x + 0.10 * mrx,
                   y: 0.90 * this.trackRight.y + 0.10 * mry,
                 };
-                if (validCount < 8 || this.detectCount % 3 === 0) {
-                  this.trackPoints = this._seedPoints(
-                    blurred,
-                    this.trackLeft.x,
-                    this.trackLeft.y,
-                    this.trackRight.x,
-                    this.trackRight.y,
-                    this.emaWidthPx
-                  );
-                }
+                this.trackPoints = this._seedPoints(
+                  blurred,
+                  this.trackLeft.x,
+                  this.trackLeft.y,
+                  this.trackRight.x,
+                  this.trackRight.y,
+                  this.emaWidthPx
+                );
               }
             }
           }

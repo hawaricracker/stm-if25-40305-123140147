@@ -1,10 +1,19 @@
 // Canvas renderer untuk sinyal mentah dan sinyal terfilter (area fill + kurva halus)
 // Membaca CSS custom properties aktif agar kontras di tema terang & gelap tetap terjaga.
 
+let cachedPalette = null;
+let canvasSizeCache = new WeakMap();
+
+export function invalidateChartCache() {
+  cachedPalette = null;
+  canvasSizeCache = new WeakMap();
+}
+
 function readPalette() {
+  if (cachedPalette) return cachedPalette;
   const s = getComputedStyle(document.documentElement);
   const get = (name, fallback) => s.getPropertyValue(name).trim() || fallback;
-  return {
+  cachedPalette = {
     bg: get("--surface", "#FFFFFF"),
     surface2: get("--surface-2", "#EFE5D6"),
     text: get("--text", "#2A1E19"),
@@ -18,20 +27,26 @@ function readPalette() {
     thr: get("--trace-thr", "#9A4D16"),
     freezeFill: get("--trace-freeze", "rgba(180, 35, 24, 0.14)"),
   };
+  return cachedPalette;
 }
 
 function sizeCanvas(canvas) {
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const rect = canvas.getBoundingClientRect();
-  const w = Math.max(220, Math.round(rect.width));
-  const h = Math.max(72, Math.round(rect.height));
-  if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
-    canvas.width = Math.round(w * dpr);
-    canvas.height = Math.round(h * dpr);
+  let cached = canvasSizeCache.get(canvas);
+  if (!cached) {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const rect = canvas.getBoundingClientRect();
+    const w = Math.max(220, Math.round(rect.width));
+    const h = Math.max(72, Math.round(rect.height));
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+    }
+    cached = { w, h, dpr };
+    canvasSizeCache.set(canvas, cached);
   }
   const ctx = canvas.getContext("2d");
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  return { ctx, w, h };
+  ctx.setTransform(cached.dpr, 0, 0, cached.dpr, 0, 0);
+  return { ctx, w: cached.w, h: cached.h };
 }
 
 export function renderRawChart(canvas, times, values, freezeFlags, emptyMessage) {
@@ -252,6 +267,16 @@ export function renderFilteredChart(canvas, analysis, emptyMessage) {
   }
 }
 
+function dataUrlToPngBlob(dataUrl) {
+  const parts = dataUrl.split(",");
+  const byteString = atob(parts[1]);
+  const bytes = new Uint8Array(byteString.length);
+  for (let i = 0; i < byteString.length; i++) {
+    bytes[i] = byteString.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: "image/png" });
+}
+
 export function exportComparisonPng(rawCanvas, filteredCanvas, meta) {
   const pal = readPalette();
   const out = document.createElement("canvas");
@@ -266,26 +291,44 @@ export function exportComparisonPng(rawCanvas, filteredCanvas, meta) {
 
   ctx.fillStyle = pal.text;
   ctx.font = '700 20px "IBM Plex Sans", sans-serif';
-  ctx.fillText("Perbandingan Sinyal Napas (Sebelum vs Sesudah Preprocessing)", 28, 36);
+  ctx.fillText("Perbandingan Sinyal Napas (Sebelum vs Sesudah Preprocessing)", 28, 32);
 
   ctx.fillStyle = pal.muted;
-  ctx.font = '14px "IBM Plex Mono", monospace';
+  ctx.font = '13px "IBM Plex Mono", monospace';
+  ctx.fillText(`Metode: ${meta.methodLabel} | Filter: ${meta.filterLabel}`, 28, 54);
   ctx.fillText(
-    `Metode: ${meta.methodLabel} | Filter: ${meta.filterLabel} | Laju Napas: ${meta.bpmPeak} napas/mnt | Napas: ${meta.count} (${meta.elapsed})`,
+    `Laju Napas: ${meta.bpmPeak} napas/mnt | Counter Napas: ${meta.count} (${meta.elapsed})`,
     28,
-    62
+    72
   );
 
   ctx.fillStyle = pal.text;
   ctx.font = '600 14px "IBM Plex Sans", sans-serif';
-  ctx.fillText("1. Sinyal Mentah (Posisi Vertikal Bahu)", 28, 96);
-  ctx.drawImage(rawCanvas, 28, 108, w - 56, 230);
+  ctx.fillText("1. Sinyal Mentah (Posisi Vertikal Bahu)", 28, 104);
+  if (rawCanvas.width > 0 && rawCanvas.height > 0) {
+    ctx.drawImage(rawCanvas, 28, 114, w - 56, 228);
+  }
+  ctx.strokeStyle = pal.border;
+  ctx.lineWidth = 1;
+  ctx.strokeRect(28, 114, w - 56, 228);
 
-  ctx.fillText(`2. Setelah Preprocessing (${meta.filterLabel})`, 28, 366);
-  ctx.drawImage(filteredCanvas, 28, 378, w - 56, 234);
+  ctx.fillText(`2. Setelah Preprocessing (${meta.filterLabel})`, 28, 372);
+  if (filteredCanvas.width > 0 && filteredCanvas.height > 0) {
+    ctx.drawImage(filteredCanvas, 28, 382, w - 56, 232);
+  }
+  ctx.strokeRect(28, 382, w - 56, 232);
 
+  const filename = `respirasi_${meta.methodKey}_${Date.now()}.png`;
+  const blob = dataUrlToPngBlob(out.toDataURL("image/png"));
+  const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
-  link.download = `respirasi_${meta.methodKey}_${Date.now()}.png`;
-  link.href = out.toDataURL("image/png");
+  link.href = url;
+  link.download = filename;
+  link.rel = "noopener";
+  link.style.display = "none";
+  document.body.appendChild(link);
   link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 15000);
+  return filename;
 }
