@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Monitor Laju Napas Webcam | Farneback vs MediaPipe Pose</title>
+  <meta name="description" content="Aplikasi webcam live untuk mengukur laju napas dan menghitung napas dari gerakan bahu, membandingkan metode klasik Farneback dan MediaPipe Pose dengan filter Butterworth 0,1-0,7 Hz.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./js/app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main-bench">Langsung ke area pengukuran</a>
+
+  <div class="app-frame">
+    <!-- Banner Editorial Diagonal Bernuansa Cokelat Sepia -->
+    <header class="hero-banner">
+      <div class="hero-copy">
+        <span class="hero-code">IF25-40305 · TUGAS 3 RESPIRATORY TRACKING</span>
+        <h1>Respirasi Bahu</h1>
+      </div>
+
+      <div class="hero-right">
+        <div class="hero-art-wrap">
+          <img
+            src="./assets/mascot.jpg"
+            width="84"
+            height="84"
+            alt="Ilustrasi karakter anime"
+            fetchpriority="high"
+            class="hero-mascot"
+          >
+        </div>
+        <button id="btn-theme" type="button" class="btn btn-theme" aria-pressed="false">
+          Tema Gelap
+        </button>
+      </div>
+    </header>
+
+    <!-- Bilah Kontrol Metode & Status -->
+    <nav class="sub-bar" aria-label="Status dan pilih metode pelacakan">
+      <div class="status-pill-group">
+        <span id="runtime-badge" class="status-chip" role="status" aria-live="polite">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="runtime-badge-text">Siap</span>
+        </span>
+        <span id="fps-readout" class="mono-tag">-- FPS</span>
+      </div>
+
+      <div class="method-tabs" role="group" aria-label="Pilih metode pelacakan bahu">
+        <button id="btn-method-a" type="button" class="tab-btn is-active" aria-pressed="true">
+          Metode A: Farneback (Klasik)
+        </button>
+        <button id="btn-method-b" type="button" class="tab-btn" aria-pressed="false">
+          Metode B: MediaPipe Pose (11 &amp; 12)
+        </button>
+      </div>
+    </nav>
+
+    <!-- Meja Kerja 3 Kolom (1 Layar Laptop Landscape) -->
+    <main id="main-bench" class="workbench">
+      <!-- Kolom Kiri: Kartu Kamera & Panduan Mini -->
+      <section class="col-camera" aria-labelledby="camera-heading">
+        <div class="cam-card">
+          <div class="cam-card-top">
+            <h2 id="camera-heading" class="cam-pill-title">Kamera Live</h2>
+            <span id="vel-readout" class="mono-tag vel-chip">v: 0.0 px/dtk</span>
+          </div>
+
+          <div class="stage-wrap">
+            <video id="webcam-video" width="640" height="480" playsinline muted class="sr-only"></video>
+            <canvas
+              id="camera-canvas"
+              width="640"
+              height="480"
+              tabindex="0"
+              aria-label="Pratinjau kamera webcam. Pada Metode A, geser kotak ke tepi bahu dengan mouse, sentuhan, atau tombol panah keyboard."
+            ></canvas>
+
+            <div id="stage-overlay" class="stage-overlay" role="status" aria-live="polite">
+              <p id="stage-overlay-title" class="overlay-title">Kamera belum aktif</p>
+              <p id="stage-overlay-desc" class="overlay-desc">
+                Klik "Aktifkan Kamera" untuk memberi izin webcam dan memulai pelacakan lokal di browser.
+              </p>
+            </div>
+          </div>
+
+          <div class="cam-footer-actions">
+            <button id="btn-camera" type="button" class="btn btn-camera">
+              <svg id="btn-camera-icon" class="cam-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                <path d="M7 4.8c0-.9.98-1.45 1.75-.98l11.2 6.8a1.15 1.15 0 0 1 0 1.96l-11.2 6.8A1.15 1.15 0 0 1 7 18.4V4.8z" fill="currentColor"/>
+              </svg>
+              <span id="btn-camera-label">Aktifkan Kamera</span>
+            </button>
+            <button id="btn-reset-roi" type="button" class="btn btn-secondary btn-compact">
+              Reset Kotak ROI
+            </button>
+          </div>
+        </div>
+
+        <aside class="guide-card" aria-label="Panduan posisi kamera">
+          <img
+            src="./assets/mascot.jpg"
+            width="56"
+            height="56"
+            alt=""
+            class="guide-avatar"
+          >
+          <div class="guide-text">
+            <p class="guide-head">Panduan Posisi (50-80 cm)</p>
+            <p id="method-hint" class="guide-body">
+              Mode Klasik: geser kotak ke batas atas bahu dan latar agar kontras. Tahan stabil 15 dtk untuk angka laju napas.
+            </p>
+          </div>
+        </aside>
+      </section>
+
+      <!-- Kolom Tengah: Laju Napas + Counter Napas & Grafik Sinyal -->
+      <section class="col-telemetry" aria-labelledby="telemetry-heading">
+        <h2 id="telemetry-heading" class="sr-only">Estimasi Laju Napas, Counter Napas, dan Grafik Sinyal</h2>
+
+        <div class="metrics-duo" role="region" aria-label="Ringkasan hasil laju napas dan counter">
+          <div class="metric-tile tile-hero">
+            <span class="tile-label">Laju Napas</span>
+            <div class="tile-value-row">
+              <strong id="bpm-primary" class="hero-bpm">--</strong>
+              <span class="tile-unit">napas/mnt</span>
+            </div>
+            <p id="bpm-status" class="tile-note" role="status" aria-live="polite">
+              Menunggu kamera diaktifkan.
+            </p>
+          </div>
+
+          <div class="metric-tile tile-counter">
+            <span class="tile-label">Counter Napas</span>
+            <strong id="breath-counter" class="tile-number">0 (0.0 dtk)</strong>
+            <span class="tile-sub">MAD / Prom: <span id="mad-readout" class="mono-inline">-- / --</span></span>
+          </div>
+        </div>
+
+        <div class="chart-card">
+          <div class="chart-header">
+            <h3 class="chart-section-title">Sinyal Napas Real-Time (30 detik)</h3>
+            <span id="raw-duration" class="mono-tag">0.0 / 30.0 dtk</span>
+          </div>
+
+          <div class="subchart-head">
+            <span class="subchart-label">1. Mentah Posisi Bahu</span>
+          </div>
+          <div class="canvas-box canvas-box-raw">
+            <canvas id="raw-canvas" width="600" height="84" aria-label="Grafik sinyal mentah posisi vertikal bahu"></canvas>
+          </div>
+
+          <div class="subchart-head">
+            <span id="filtered-title" class="subchart-label">2. Butterworth 0,1-0,7 Hz + Detrend</span>
+            <span id="peaks-count" class="mono-tag">0 puncak</span>
+          </div>
+          <div class="canvas-box canvas-box-filtered">
+            <canvas id="filtered-canvas" width="600" height="160" aria-label="Grafik sinyal napas terfilter dan puncak terdeteksi"></canvas>
+          </div>
+
+          <ul class="chart-legend" aria-label="Keterangan warna grafik">
+            <li><span class="swatch swatch-filtered" aria-hidden="true"></span>Sinyal bersih</li>
+            <li><span class="swatch swatch-thr" aria-hidden="true"></span>Ambang (thr)</li>
+            <li><span class="swatch swatch-peak" aria-hidden="true"></span>Puncak valid</li>
+            <li><span class="swatch swatch-freeze" aria-hidden="true"></span>Freeze gerak besar</li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- Kolom Kanan: Dock Kontrol 2x2, Info Pipeline Tetap, & Kartu Privasi -->
+      <aside class="col-dock" aria-labelledby="dock-heading">
+        <div class="dock-card">
+          <h2 id="dock-heading" class="dock-title">Kontrol &amp; Aksi</h2>
+
+          <div class="dock-grid">
+            <button id="btn-toggle-butter" type="button" class="dock-tile is-on" aria-pressed="true">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M2 12c2.5-6 5-6 7.5 0s5 6 7.5 0 3.5-4 5 0"/>
+              </svg>
+              <span class="dock-name">Butterworth</span>
+              <span class="dock-state">Aktif</span>
+            </button>
+
+            <button id="btn-pause" type="button" class="dock-tile" disabled aria-pressed="false">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="6" y="5" width="4" height="14" rx="1"/>
+                <rect x="14" y="5" width="4" height="14" rx="1"/>
+              </svg>
+              <span class="dock-name">Jeda</span>
+              <span class="dock-state">Kamera mati</span>
+            </button>
+
+            <button id="btn-reset-counter" type="button" class="dock-tile">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/>
+                <path d="M3 3v5h5"/>
+              </svg>
+              <span class="dock-name">Reset (R)</span>
+              <span class="dock-state">Ulang 0</span>
+            </button>
+
+            <button id="btn-export-png" type="button" class="dock-tile" disabled>
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 4v11"/>
+                <path d="M7 11l5 5 5-5"/>
+                <path d="M5 19h14"/>
+              </svg>
+              <span class="dock-name">Simpan PNG</span>
+              <span class="dock-state">Butuh 3 dtk</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="params-info">
+          <h3 class="params-title">Konfigurasi Pipeline</h3>
+          <dl class="params-list">
+            <div class="param-item">
+              <dt>Filter Sinyal</dt>
+              <dd class="mono-val">Butterworth 0,1-0,7 Hz</dd>
+            </div>
+            <div class="param-item">
+              <dt>Ambang Puncak</dt>
+              <dd class="mono-val">MAD (min 0,15)</dd>
+            </div>
+            <div class="param-item">
+              <dt>Motion Freeze</dt>
+              <dd class="mono-val">A: 25 · B: 9,5 /dtk</dd>
+            </div>
+          </dl>
+        </div>
+
+        <footer class="privacy-card">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="shield-icon">
+            <path d="M12 3l7 3v5c0 5-3.5 8.5-7 10-3.5-1.5-7-5-7-10V6l7-3z"/>
+            <path d="M9.5 12l2 2 3.5-4"/>
+          </svg>
+          <p>
+            <strong>Privasi Terjaga:</strong> Seluruh pemrosesan OpenCV.js &amp; MediaPipe berjalan lokal di browser Anda. Tidak ada video yang disimpan atau dikirim ke server.
+          </p>
+        </footer>
+      </aside>
+    </main>
+  </div>
+</body>
+</html>
